@@ -1,0 +1,6 @@
+{
+  "name": "RELATÓRIO 360 DF",
+  "description": "Gestão, documentação técnica, registro fotográfico e emissão de relatórios institucionais do Projeto DF360 – Integração do Videomonitoramento Escolar ao CIADE.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
