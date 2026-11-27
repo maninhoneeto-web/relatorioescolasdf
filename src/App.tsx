@@ -1,22 +1,19 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   FileText,
-  LogOut,
   Menu,
   PenTool,
   Settings,
   X,
 } from 'lucide-react';
-import { AuthScreen } from './components/AuthScreen';
 import { BrandMark } from './components/BrandMark';
 import { DEFAULT_SETTINGS } from './constants/templates';
-import { api, getAuthToken, setAuthToken } from './lib/api';
+import { api } from './lib/api';
 import { DocumentEditorModule } from './modules/DocumentEditorModule';
 import { ReportsModule } from './modules/ReportsModule';
 import { SettingsModule } from './modules/SettingsModule';
 import {
   AppSettings,
-  AuthUser,
   DiagramItem,
   PhotoItem,
   Report,
@@ -32,12 +29,10 @@ const NAV_ITEMS: { id: SimpleTab; label: string; icon: React.ReactNode }[] = [
 ];
 
 export default function App() {
-  const [authInitialized, setAuthInitialized] = useState<boolean | null>(null);
-  const [currentUser, setCurrentUser] = useState<AuthUser | null>(null);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   const [activeTab, setActiveTab] = useState<SimpleTab>('reports');
-  const [loadingData, setLoadingData] = useState(false);
+  const [loadingData, setLoadingData] = useState(true);
 
   const [schools, setSchools] = useState<School[]>([]);
   const [reports, setReports] = useState<Report[]>([]);
@@ -47,33 +42,6 @@ export default function App() {
 
   const [activeReportId, setActiveReportId] = useState<string | null>(null);
   const [openReportCreate, setOpenReportCreate] = useState(false);
-
-  useEffect(() => {
-    let active = true;
-    const init = async () => {
-      try {
-        const status = await api.auth.status();
-        if (!active) return;
-        setAuthInitialized(status.initialized);
-        if (status.initialized && getAuthToken()) {
-          try {
-            const me = await api.auth.me();
-            if (active && me.user) {
-              setCurrentUser(me.user);
-            }
-          } catch {
-            setAuthToken(null);
-          }
-        }
-      } catch {
-        if (active) setAuthInitialized(false);
-      }
-    };
-    void init();
-    return () => {
-      active = false;
-    };
-  }, []);
 
   const refreshAllData = useCallback(async () => {
     setLoadingData(true);
@@ -97,46 +65,13 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (currentUser) {
-      refreshAllData();
-    }
-  }, [currentUser, refreshAllData]);
-
-  const handleLogout = async () => {
-    try {
-      await api.auth.logout();
-    } catch {
-      // ignore
-    }
-    setAuthToken(null);
-    setCurrentUser(null);
-    setActiveTab('reports');
-  };
+    void refreshAllData();
+  }, [refreshAllData]);
 
   const navigateTo = (tab: SimpleTab) => {
     setActiveTab(tab);
     setMobileMenuOpen(false);
   };
-
-  if (authInitialized === null) {
-    return (
-      <div className="min-h-screen bg-[#0B1E36] flex items-center justify-center text-white text-sm">
-        Carregando RELATÓRIO 360 DF...
-      </div>
-    );
-  }
-
-  if (!currentUser) {
-    return (
-      <AuthScreen
-        initialized={authInitialized}
-        onAuthenticated={(user) => {
-          setAuthInitialized(true);
-          setCurrentUser(user);
-        }}
-      />
-    );
-  }
 
   const activeNavLabel = NAV_ITEMS.find((n) => n.id === activeTab)?.label || 'Laudos e Relatórios';
 
@@ -177,9 +112,9 @@ export default function App() {
           })}
         </nav>
 
-        <div className="px-4 py-4 border-t border-white/10 text-xs text-slate-300">
-          <div className="font-semibold text-white truncate">{currentUser.name}</div>
-          <div className="text-[11px] text-slate-400 truncate mt-0.5">{currentUser.email}</div>
+        <div className="px-4 py-4 border-t border-white/10 text-[11px] text-slate-400">
+          <div className="font-semibold text-slate-200 truncate">Projeto DF360</div>
+          <div className="truncate mt-0.5">Integração ao CIADE · PMDF</div>
         </div>
       </aside>
 
@@ -233,14 +168,6 @@ export default function App() {
                 );
               })}
             </nav>
-            <button
-              type="button"
-              onClick={handleLogout}
-              className="mt-2 w-full py-2.5 px-3 bg-white/10 rounded-lg text-xs font-medium text-white flex items-center justify-center gap-2"
-            >
-              <LogOut className="w-4 h-4" />
-              Sair
-            </button>
           </div>
           <div className="flex-1" onClick={() => setMobileMenuOpen(false)} />
         </div>
@@ -253,17 +180,8 @@ export default function App() {
             RELATÓRIO 360 DF /{' '}
             <span className="font-semibold text-slate-800">{activeNavLabel}</span>
           </div>
-
-          <div className="flex items-center gap-4 shrink-0">
-            <span className="hidden sm:inline text-xs text-slate-600">{currentUser.name}</span>
-            <button
-              type="button"
-              onClick={handleLogout}
-              className="px-3 py-1.5 text-xs font-medium text-slate-700 border border-slate-300 rounded-lg hover:bg-slate-50 inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
-            >
-              <LogOut className="w-3.5 h-3.5" />
-              Sair
-            </button>
+          <div className="text-[11px] text-slate-500 hidden sm:block">
+            Documentação Técnica Institucional
           </div>
         </header>
 
@@ -309,7 +227,6 @@ export default function App() {
               {activeTab === 'settings' && (
                 <SettingsModule
                   settings={settings}
-                  currentUser={currentUser}
                   onRefreshAll={refreshAllData}
                 />
               )}

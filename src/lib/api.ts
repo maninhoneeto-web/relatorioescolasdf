@@ -13,6 +13,7 @@ import {
   TechnicalRecord,
   UserRole,
 } from '../types';
+import { localStore } from './localStore';
 
 const SESSION_TOKEN_KEY = 'relatorio360_session_token';
 
@@ -46,6 +47,26 @@ export function getAuthToken(): string | null {
   return authToken;
 }
 
+let backendAvailabilityPromise: Promise<boolean> | null = null;
+
+export async function isBackendAvailable(): Promise<boolean> {
+  if (!backendAvailabilityPromise) {
+    backendAvailabilityPromise = (async () => {
+      try {
+        const res = await fetch('/api/health', { cache: 'no-store' });
+        if (!res.ok) return false;
+        const ct = res.headers.get('content-type') || '';
+        if (!ct.includes('application/json')) return false;
+        const json = (await res.json()) as { ok?: boolean };
+        return json?.ok === true;
+      } catch {
+        return false;
+      }
+    })();
+  }
+  return backendAvailabilityPromise;
+}
+
 async function apiFetch<T>(url: string, options: RequestInit = {}): Promise<T> {
   const headers = new Headers(options.headers || {});
   if (authToken) {
@@ -70,12 +91,20 @@ async function apiFetch<T>(url: string, options: RequestInit = {}): Promise<T> {
 }
 
 export async function fetchPrivateBlob(url: string): Promise<Blob> {
+  const match = url.match(/^\/api\/photos\/([^/?#]+)\/content/);
+  const hasBackend = await isBackendAvailable();
+  if (!hasBackend && match) {
+    return localStore.photos.getBlob(match[1]);
+  }
   const headers = new Headers();
   if (authToken) {
     headers.set('Authorization', `Bearer ${authToken}`);
   }
   const res = await fetch(url, { headers });
   if (!res.ok) {
+    if (match) {
+      return localStore.photos.getBlob(match[1]);
+    }
     throw new Error('Falha ao carregar recurso privado.');
   }
   return res.blob();
@@ -88,6 +117,14 @@ export async function blobToDataUrl(blob: Blob): Promise<string> {
     reader.onerror = () => reject(new Error('Erro ao converter imagem.'));
     reader.readAsDataURL(blob);
   });
+}
+
+async function withFallback<T>(serverCall: () => Promise<T>, localCall: () => T | Promise<T>): Promise<T> {
+  const hasBackend = await isBackendAvailable();
+  if (!hasBackend) {
+    return localCall();
+  }
+  return serverCall();
 }
 
 export const api = {
@@ -114,7 +151,7 @@ export const api = {
   },
   dashboard: () => apiFetch<DashboardMetrics>('/api/dashboard'),
   schools: {
-    list: () => apiFetch<School[]>('/api/schools'),
+    list: () => withFallback(() => apiFetch<School[]>('/api/schools'), () => localStore.schools.list()),
     create: (payload: Partial<School>) =>
       apiFetch<School>('/api/schools', { method: 'POST', body: JSON.stringify(payload) }),
     update: (id: string, payload: Partial<School>) =>
@@ -128,7 +165,16 @@ export const api = {
         method: 'PUT',
         body: JSON.stringify(payload),
       }),
-    createActivity: (schoolId: string, payload: { title: string; description?: string; observations?: string; confirmed?: boolean; technicalLead?: string }) =>
+    createActivity: (
+      schoolId: string,
+      payload: {
+        title: string;
+        description?: string;
+        observations?: string;
+        confirmed?: boolean;
+        technicalLead?: string;
+      }
+    ) =>
       apiFetch<TechnicalRecord>(`/api/schools/${schoolId}/technical`, {
         method: 'POST',
         body: JSON.stringify(payload),
@@ -145,15 +191,28 @@ export const api = {
       if (params?.schoolId) qs.set('schoolId', params.schoolId);
       if (params?.category) qs.set('category', params.category);
       const q = qs.toString();
-      return apiFetch<PhotoItem[]>(`/api/photos${q ? `?${q}` : ''}`);
+      return withFallback(
+        () => apiFetch<PhotoItem[]>(`/api/photos${q ? `?${q}` : ''}`),
+        () => localStore.photos.list(params)
+      );
     },
     upload: (formData: FormData) =>
-      apiFetch<PhotoItem[]>('/api/photos/upload', { method: 'POST', body: formData }),
+      withFallback(
+        () => apiFetch<PhotoItem[]>('/api/photos/upload', { method: 'POST', body: formData }),
+        () => localStore.photos.upload(formData)
+      ),
     updateMeta: (id: string, payload: Partial<PhotoItem>) =>
-      apiFetch<PhotoItem>(`/api/photos/${id}`, { method: 'PUT', body: JSON.stringify(payload) }),
+      withFallback(
+        () => apiFetch<PhotoItem>(`/api/photos/${id}`, { method: 'PUT', body: JSON.stringify(payload) }),
+        () => localStore.photos.updateMeta(id, payload)
+      ),
     replaceImage: (id: string, formData: FormData) =>
       apiFetch<PhotoItem>(`/api/photos/${id}/image`, { method: 'PUT', body: formData }),
-    delete: (id: string) => apiFetch<{ ok: boolean }>(`/api/photos/${id}`, { method: 'DELETE' }),
+    delete: (id: string) =>
+      withFallback(
+        () => apiFetch<{ ok: boolean }>(`/api/photos/${id}`, { method: 'DELETE' }),
+        () => localStore.photos.delete(id)
+      ),
     contentUrl: (id: string) => `/api/photos/${id}/content`,
   },
   attachments: {
@@ -172,7 +231,7 @@ export const api = {
     contentUrl: (id: string) => `/api/attachments/${id}/content`,
   },
   diagrams: {
-    list: () => apiFetch<DiagramItem[]>('/api/diagrams'),
+    list: () => withFallback(() => apiFetch<DiagramItem[]>('/api/diagrams'), () => localStore.diagrams.list()),
     create: (payload: Partial<DiagramItem>) =>
       apiFetch<DiagramItem>('/api/diagrams', { method: 'POST', body: JSON.stringify(payload) }),
     update: (id: string, payload: Partial<DiagramItem>) =>
@@ -185,21 +244,45 @@ export const api = {
       apiFetch<CiadeIntegrationRecord>('/api/ciade', { method: 'PUT', body: JSON.stringify(payload) }),
   },
   reports: {
-    list: () => apiFetch<Report[]>('/api/reports'),
-    get: (id: string) => apiFetch<Report>(`/api/reports/${id}`),
+    list: () => withFallback(() => apiFetch<Report[]>('/api/reports'), () => localStore.reports.list()),
+    get: (id: string) => withFallback(() => apiFetch<Report>(`/api/reports/${id}`), () => localStore.reports.get(id)),
     create: (payload: Partial<Report>) =>
-      apiFetch<Report>('/api/reports', { method: 'POST', body: JSON.stringify(payload) }),
-    update: (id: string, payload: Partial<Report> & { createSnapshot?: boolean; snapshotSummary?: string }) =>
-      apiFetch<Report>(`/api/reports/${id}`, { method: 'PUT', body: JSON.stringify(payload) }),
-    duplicate: (id: string) => apiFetch<Report>(`/api/reports/${id}/duplicate`, { method: 'POST' }),
-    delete: (id: string) => apiFetch<{ ok: boolean }>(`/api/reports/${id}`, { method: 'DELETE' }),
-    versions: (id: string) => apiFetch<ReportVersion[]>(`/api/reports/${id}/versions`),
+      withFallback(
+        () => apiFetch<Report>('/api/reports', { method: 'POST', body: JSON.stringify(payload) }),
+        () => localStore.reports.create(payload)
+      ),
+    update: (
+      id: string,
+      payload: Partial<Report> & { createSnapshot?: boolean; snapshotSummary?: string }
+    ) =>
+      withFallback(
+        () => apiFetch<Report>(`/api/reports/${id}`, { method: 'PUT', body: JSON.stringify(payload) }),
+        () => localStore.reports.update(id, payload)
+      ),
+    duplicate: (id: string) =>
+      withFallback(
+        () => apiFetch<Report>(`/api/reports/${id}/duplicate`, { method: 'POST' }),
+        () => localStore.reports.duplicate(id)
+      ),
+    delete: (id: string) =>
+      withFallback(
+        () => apiFetch<{ ok: boolean }>(`/api/reports/${id}`, { method: 'DELETE' }),
+        () => localStore.reports.delete(id)
+      ),
+    versions: (id: string) =>
+      withFallback(() => apiFetch<ReportVersion[]>(`/api/reports/${id}/versions`), () => localStore.reports.versions(id)),
     restoreVersion: (reportId: string, versionId: string) =>
-      apiFetch<Report>(`/api/reports/${reportId}/versions/${versionId}/restore`, { method: 'POST' }),
+      withFallback(
+        () => apiFetch<Report>(`/api/reports/${reportId}/versions/${versionId}/restore`, { method: 'POST' }),
+        () => localStore.reports.restoreVersion(reportId, versionId)
+      ),
   },
   settings: {
-    get: () => apiFetch<AppSettings>('/api/settings'),
+    get: () => withFallback(() => apiFetch<AppSettings>('/api/settings'), () => localStore.settings.get()),
     update: (payload: Partial<AppSettings>) =>
-      apiFetch<AppSettings>('/api/settings', { method: 'PUT', body: JSON.stringify(payload) }),
+      withFallback(
+        () => apiFetch<AppSettings>('/api/settings', { method: 'PUT', body: JSON.stringify(payload) }),
+        () => localStore.settings.update(payload)
+      ),
   },
 };

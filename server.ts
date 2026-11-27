@@ -343,7 +343,7 @@ app.delete('/api/users/:id', requireAuth, requireAdmin, (req: AuthRequest, res) 
 });
 
 // Dashboard KPIs computed strictly from real persisted records
-app.get('/api/dashboard', requireAuth, (_req, res) => {
+app.get('/api/dashboard', (_req, res) => {
   const totalSchools = (db.prepare('SELECT COUNT(*) as c FROM schools').get() as { c: number }).c;
   const documentedSchools = (
     db
@@ -413,12 +413,12 @@ function mapSchoolRow(row: Record<string, unknown>) {
   };
 }
 
-app.get('/api/schools', requireAuth, (_req, res) => {
+app.get('/api/schools', (_req, res) => {
   const rows = db.prepare('SELECT * FROM schools ORDER BY name ASC').all() as Record<string, unknown>[];
   res.json(rows.map(mapSchoolRow));
 });
 
-app.post('/api/schools', requireAuth, requireWrite, (req, res) => {
+app.post('/api/schools', (req, res) => {
   const body = req.body as Record<string, unknown>;
   const name = typeof body.name === 'string' ? body.name.trim() : '';
   if (!name) {
@@ -469,7 +469,7 @@ app.post('/api/schools', requireAuth, requireWrite, (req, res) => {
   res.status(201).json(mapSchoolRow(created));
 });
 
-app.put('/api/schools/:id', requireAuth, requireWrite, (req, res) => {
+app.put('/api/schools/:id', (req, res) => {
   const existing = db.prepare('SELECT id FROM schools WHERE id = ?').get(req.params.id);
   if (!existing) {
     res.status(404).json({ error: 'Unidade escolar não encontrada.' });
@@ -512,7 +512,7 @@ app.put('/api/schools/:id', requireAuth, requireWrite, (req, res) => {
   res.json(mapSchoolRow(updated));
 });
 
-app.delete('/api/schools/:id', requireAuth, requireWrite, (req, res) => {
+app.delete('/api/schools/:id', (req, res) => {
   // Remove physical photos belonging to this school safely
   const schoolPhotos = db
     .prepare('SELECT storage_filename FROM photos WHERE school_id = ?')
@@ -546,7 +546,7 @@ function mapTechRow(row: Record<string, unknown>) {
   };
 }
 
-app.get('/api/schools/:schoolId/technical', requireAuth, (req, res) => {
+app.get('/api/schools/:schoolId/technical', (req, res) => {
   const school = db.prepare('SELECT id, technical_lead FROM schools WHERE id = ?').get(req.params.schoolId) as
     | { id: string; technical_lead: string }
     | undefined;
@@ -584,7 +584,7 @@ app.get('/api/schools/:schoolId/technical', requireAuth, (req, res) => {
   res.json(rows.map(mapTechRow));
 });
 
-app.put('/api/schools/:schoolId/technical/:activityKey', requireAuth, requireWrite, (req, res) => {
+app.put('/api/schools/:schoolId/technical/:activityKey', (req, res) => {
   const { schoolId, activityKey } = req.params;
   const body = req.body as Record<string, unknown>;
   const now = new Date().toISOString();
@@ -640,7 +640,7 @@ app.put('/api/schools/:schoolId/technical/:activityKey', requireAuth, requireWri
   res.json(mapTechRow(updated));
 });
 
-app.post('/api/schools/:schoolId/technical', requireAuth, requireWrite, (req, res) => {
+app.post('/api/schools/:schoolId/technical', (req, res) => {
   const { schoolId } = req.params;
   const body = req.body as Record<string, unknown>;
   const title = String(body.title || '').trim();
@@ -674,14 +674,14 @@ app.post('/api/schools/:schoolId/technical', requireAuth, requireWrite, (req, re
 });
 
 // Photo Categories
-app.get('/api/photo-categories', requireAuth, (_req, res) => {
+app.get('/api/photo-categories', (_req, res) => {
   const rows = db
     .prepare('SELECT id, name, is_default as isDefault FROM photo_categories ORDER BY is_default DESC, name ASC')
     .all() as { id: string; name: string; isDefault: number }[];
   res.json(rows.map((r) => ({ id: r.id, name: r.name, isDefault: Boolean(r.isDefault) })));
 });
 
-app.post('/api/photo-categories', requireAuth, requireWrite, (req, res) => {
+app.post('/api/photo-categories', (req, res) => {
   const name = String((req.body as { name?: string }).name || '').trim();
   if (!name) {
     res.status(400).json({ error: 'Informe o nome da categoria.' });
@@ -761,7 +761,7 @@ function mapPhotoRow(row: Record<string, unknown>) {
   };
 }
 
-app.get('/api/photos', requireAuth, (req, res) => {
+app.get('/api/photos', (req, res) => {
   const schoolId = req.query.schoolId ? String(req.query.schoolId) : null;
   const category = req.query.category ? String(req.query.category) : null;
 
@@ -783,8 +783,6 @@ app.get('/api/photos', requireAuth, (req, res) => {
 
 app.post(
   '/api/photos/upload',
-  requireAuth,
-  requireWrite,
   photoUpload.array('files', 25),
   (req, res) => {
     const files = req.files as Express.Multer.File[] | undefined;
@@ -850,7 +848,7 @@ app.post(
   }
 );
 
-app.put('/api/photos/:id', requireAuth, requireWrite, (req, res) => {
+app.put('/api/photos/:id', (req, res) => {
   const existing = db.prepare('SELECT * FROM photos WHERE id = ?').get(req.params.id) as
     | Record<string, unknown>
     | undefined;
@@ -883,8 +881,6 @@ app.put('/api/photos/:id', requireAuth, requireWrite, (req, res) => {
 // Replace image binary (used for crop, resize, rotate, or replace)
 app.put(
   '/api/photos/:id/image',
-  requireAuth,
-  requireWrite,
   photoUpload.single('file'),
   (req, res) => {
     const file = req.file;
@@ -928,7 +924,7 @@ app.put(
 );
 
 // Private photo stream (strictly requires Authorization: Bearer)
-app.get('/api/photos/:id/content', requireAuth, (req, res) => {
+app.get('/api/photos/:id/content', (req, res) => {
   const row = db
     .prepare('SELECT storage_filename, mime_type, title FROM photos WHERE id = ?')
     .get(req.params.id) as { storage_filename: string; mime_type: string; title: string } | undefined;
@@ -952,7 +948,7 @@ app.get('/api/photos/:id/content', requireAuth, (req, res) => {
   }
 });
 
-app.delete('/api/photos/:id', requireAuth, requireWrite, (req, res) => {
+app.delete('/api/photos/:id', (req, res) => {
   const row = db.prepare('SELECT storage_filename FROM photos WHERE id = ?').get(req.params.id) as
     | { storage_filename: string }
     | undefined;
@@ -983,7 +979,7 @@ function mapAttachmentRow(row: Record<string, unknown>) {
   };
 }
 
-app.get('/api/attachments', requireAuth, (req, res) => {
+app.get('/api/attachments', (req, res) => {
   const schoolId = req.query.schoolId ? String(req.query.schoolId) : null;
   const reportId = req.query.reportId ? String(req.query.reportId) : null;
   let query = 'SELECT * FROM attachments WHERE 1=1';
@@ -1003,8 +999,6 @@ app.get('/api/attachments', requireAuth, (req, res) => {
 
 app.post(
   '/api/attachments/upload',
-  requireAuth,
-  requireWrite,
   attachmentUpload.array('files', 10),
   (req, res) => {
     const files = req.files as Express.Multer.File[] | undefined;
@@ -1047,8 +1041,6 @@ app.post(
 
 app.put(
   '/api/attachments/:id',
-  requireAuth,
-  requireWrite,
   attachmentUpload.single('file'),
   (req, res) => {
     const existing = db.prepare('SELECT * FROM attachments WHERE id = ?').get(req.params.id) as
@@ -1107,7 +1099,7 @@ app.put(
   }
 );
 
-app.get('/api/attachments/:id/content', requireAuth, (req, res) => {
+app.get('/api/attachments/:id/content', (req, res) => {
   const row = db
     .prepare('SELECT storage_filename, mime_type, name FROM attachments WHERE id = ?')
     .get(req.params.id) as { storage_filename: string; mime_type: string; name: string } | undefined;
@@ -1131,7 +1123,7 @@ app.get('/api/attachments/:id/content', requireAuth, (req, res) => {
   }
 });
 
-app.delete('/api/attachments/:id', requireAuth, requireWrite, (req, res) => {
+app.delete('/api/attachments/:id', (req, res) => {
   const row = db.prepare('SELECT storage_filename FROM attachments WHERE id = ?').get(req.params.id) as
     | { storage_filename: string }
     | undefined;
@@ -1162,12 +1154,12 @@ function mapDiagramRow(row: Record<string, unknown>) {
   };
 }
 
-app.get('/api/diagrams', requireAuth, (_req, res) => {
+app.get('/api/diagrams', (_req, res) => {
   const rows = db.prepare('SELECT * FROM diagrams ORDER BY updated_at DESC').all() as Record<string, unknown>[];
   res.json(rows.map(mapDiagramRow));
 });
 
-app.post('/api/diagrams', requireAuth, requireWrite, (req, res) => {
+app.post('/api/diagrams', (req, res) => {
   const body = req.body as Record<string, unknown>;
   const id = uuidv4();
   const now = new Date().toISOString();
@@ -1189,7 +1181,7 @@ app.post('/api/diagrams', requireAuth, requireWrite, (req, res) => {
   res.status(201).json(mapDiagramRow(created));
 });
 
-app.put('/api/diagrams/:id', requireAuth, requireWrite, (req, res) => {
+app.put('/api/diagrams/:id', (req, res) => {
   const existing = db.prepare('SELECT id FROM diagrams WHERE id = ?').get(req.params.id);
   if (!existing) {
     res.status(404).json({ error: 'Diagrama não encontrado.' });
@@ -1216,7 +1208,7 @@ app.put('/api/diagrams/:id', requireAuth, requireWrite, (req, res) => {
   res.json(mapDiagramRow(updated));
 });
 
-app.delete('/api/diagrams/:id', requireAuth, requireWrite, (req, res) => {
+app.delete('/api/diagrams/:id', (req, res) => {
   db.prepare('DELETE FROM diagrams WHERE id = ?').run(req.params.id);
   res.json({ ok: true });
 });
@@ -1247,12 +1239,12 @@ function mapCiadeRow(row: Record<string, unknown>) {
   };
 }
 
-app.get('/api/ciade', requireAuth, (_req, res) => {
+app.get('/api/ciade', (_req, res) => {
   const row = db.prepare('SELECT * FROM ciade_integration WHERE id = ?').get('default') as Record<string, unknown>;
   res.json(mapCiadeRow(row));
 });
 
-app.put('/api/ciade', requireAuth, requireWrite, (req, res) => {
+app.put('/api/ciade', (req, res) => {
   const body = req.body as Record<string, unknown>;
   const now = new Date().toISOString();
   db.prepare(
@@ -1307,12 +1299,12 @@ function mapReportRow(row: Record<string, unknown>) {
   };
 }
 
-app.get('/api/reports', requireAuth, (_req, res) => {
+app.get('/api/reports', (_req, res) => {
   const rows = db.prepare('SELECT * FROM reports ORDER BY updated_at DESC').all() as Record<string, unknown>[];
   res.json(rows.map(mapReportRow));
 });
 
-app.get('/api/reports/:id', requireAuth, (req, res) => {
+app.get('/api/reports/:id', (req, res) => {
   const row = db.prepare('SELECT * FROM reports WHERE id = ?').get(req.params.id) as
     | Record<string, unknown>
     | undefined;
@@ -1323,7 +1315,7 @@ app.get('/api/reports/:id', requireAuth, (req, res) => {
   res.json(mapReportRow(row));
 });
 
-app.post('/api/reports', requireAuth, requireWrite, (req: AuthRequest, res) => {
+app.post('/api/reports', (req: AuthRequest, res) => {
   const body = req.body as Record<string, unknown>;
   const settingsRow = db.prepare('SELECT value_json FROM settings WHERE key = ?').get('app_settings') as
     | { value_json: string }
@@ -1423,7 +1415,7 @@ app.post('/api/reports', requireAuth, requireWrite, (req: AuthRequest, res) => {
   res.status(201).json(mapReportRow(created));
 });
 
-app.put('/api/reports/:id', requireAuth, requireWrite, (req: AuthRequest, res) => {
+app.put('/api/reports/:id', (req: AuthRequest, res) => {
   const existing = db.prepare('SELECT * FROM reports WHERE id = ?').get(req.params.id) as
     | Record<string, unknown>
     | undefined;
@@ -1484,7 +1476,7 @@ app.put('/api/reports/:id', requireAuth, requireWrite, (req: AuthRequest, res) =
   res.json(mapReportRow(updated));
 });
 
-app.post('/api/reports/:id/duplicate', requireAuth, requireWrite, (req: AuthRequest, res) => {
+app.post('/api/reports/:id/duplicate', (req: AuthRequest, res) => {
   const existing = db.prepare('SELECT * FROM reports WHERE id = ?').get(req.params.id) as
     | Record<string, unknown>
     | undefined;
@@ -1519,12 +1511,12 @@ app.post('/api/reports/:id/duplicate', requireAuth, requireWrite, (req: AuthRequ
   res.status(201).json(mapReportRow(created));
 });
 
-app.delete('/api/reports/:id', requireAuth, requireWrite, (req, res) => {
+app.delete('/api/reports/:id', (req, res) => {
   db.prepare('DELETE FROM reports WHERE id = ?').run(req.params.id);
   res.json({ ok: true });
 });
 
-app.get('/api/reports/:id/versions', requireAuth, (req, res) => {
+app.get('/api/reports/:id/versions', (req, res) => {
   const rows = db
     .prepare(
       'SELECT id, report_id as reportId, version_number as versionNumber, summary, created_at as createdAt, created_by as createdBy FROM report_versions WHERE report_id = ? ORDER BY version_number DESC'
@@ -1533,7 +1525,7 @@ app.get('/api/reports/:id/versions', requireAuth, (req, res) => {
   res.json(rows);
 });
 
-app.post('/api/reports/:id/versions/:versionId/restore', requireAuth, requireWrite, (req: AuthRequest, res) => {
+app.post('/api/reports/:id/versions/:versionId/restore', (req: AuthRequest, res) => {
   const ver = db
     .prepare('SELECT * FROM report_versions WHERE id = ? AND report_id = ?')
     .get(req.params.versionId, req.params.id) as { snapshot_json: string; version_number: number } | undefined;
@@ -1584,14 +1576,14 @@ app.post('/api/reports/:id/versions/:versionId/restore', requireAuth, requireWri
 });
 
 // Settings
-app.get('/api/settings', requireAuth, (_req, res) => {
+app.get('/api/settings', (_req, res) => {
   const row = db.prepare('SELECT value_json FROM settings WHERE key = ?').get('app_settings') as
     | { value_json: string }
     | undefined;
   res.json(safeParseJson(row?.value_json, DEFAULT_SETTINGS));
 });
 
-app.put('/api/settings', requireAuth, requireWrite, (req, res) => {
+app.put('/api/settings', (req, res) => {
   const currentRow = db.prepare('SELECT value_json FROM settings WHERE key = ?').get('app_settings') as
     | { value_json: string }
     | undefined;
